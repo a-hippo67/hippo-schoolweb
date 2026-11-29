@@ -7,12 +7,97 @@
 仅标准库。
 """
 import json
+import socket
+import struct
 import threading
 import time
 import urllib.request
 import urllib.error
 
 HEARTBEAT_INTERVAL = 10.0
+
+MDNS_GROUP = "224.0.0.251"
+MDNS_PORT = 5353
+SERVICE = "_schoolweb._tcp.local"
+TYPE_PTR, TYPE_A, TYPE_SRV = 12, 1, 33
+
+
+def _enc_name(name):
+    out = b""
+    for part in name.rstrip(".").split("."):
+        b = part.encode("ascii")
+        out += bytes([len(b)]) + b
+    return out + b"\x00"
+
+
+def _dec_name(data, offset):
+    labels = []
+    pos = offset
+    end = None
+    while True:
+        n = data[pos]
+        if n == 0:
+            pos += 1
+            break
+        if n & 0xC0 == 0xC0:
+            ptr = struct.unpack(">H", data[pos:pos + 2])[0] & 0x3FFF
+            if end is None:
+                end = pos + 2
+            pos = ptr
+            continue
+        pos += 1
+        labels.append(data[pos:pos + n].decode("ascii", "replace"))
+        pos += n
+    return ".".join(labels), (end if end is not None else pos)
+
+
+def discover(timeout=2.5):
+    """mDNS 搜索大屏：返回 [("ip", port, 实例名), ...]，按 ip:port 去重排序。"""
+    results = {}
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.settimeout(0.5)
+    qid = int(time.time() * 1000) & 0xFFFF
+    query = (struct.pack(">6H", qid, 0, 1, 0, 0, 0)
+             + _enc_name(SERVICE) + struct.pack(">HH", TYPE_PTR, 1))
+    sock.sendto(query, (MDNS_GROUP, MDNS_PORT))
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            data, _addr = sock.recvfrom(4096)
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        try:
+            if len(data) < 12:
+                continue
+            _qid, flags, qd, an, _ns, _ar = struct.unpack(">6H", data[:12])
+            if not flags & 0x8000:
+                continue
+            pos = 12
+            for _ in range(qd):  # 跳过回显的 question
+                _n, pos = _dec_name(data, pos)
+                pos += 4
+            inst, ip, port = None, None, None
+            for _ in range(an):
+                _n, pos = _dec_name(data, pos)
+                rtype, _c, _ttl, rdlen = struct.unpack(">HHIH", data[pos:pos + 10])
+                pos += 10
+                rdata = data[pos:pos + rdlen]
+                pos += rdlen
+                if rtype == TYPE_PTR:
+                    inst, _ = _dec_name(data, pos - rdlen)
+                elif rtype == TYPE_SRV:
+                    port = struct.unpack(">H", rdata[4:6])[0]
+                elif rtype == TYPE_A:
+                    ip = socket.inet_ntoa(rdata)
+            if inst and ip and port:
+                results[(ip, port)] = (ip, port, inst)
+        except Exception:
+            continue
+    sock.close()
+    return sorted(results.values())
 
 
 def _http_json(url, body=None, timeout=5):

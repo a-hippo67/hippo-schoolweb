@@ -242,9 +242,19 @@ def main():
     t.start()
     host = ""
     port = int(cfg["port"])
+    # mDNS 广播（_schoolweb._tcp.local），客户端可自动搜索；失败不影响手动输入
+    import mdns_responder
+    try:
+        mdns_responder.Responder(port).start()
+        mdns_ok = True
+    except Exception as e:
+        sys.stdout.write("mDNS broadcast unavailable: %r\n" % e)
+        mdns_ok = False
     srv = ThreadingHTTPServer((host, port), Handler)
     print("daping v1.0 serving on 0.0.0.0:%d (ttl=%dh, clean=%ds)"
           % (port, cfg["ttl_hours"], cfg["clean_interval"]))
+    print("address for manual input: %s:%d" % (mdns_responder.local_ip(), port))
+    print("mDNS broadcast: %s" % ("ON (_schoolweb._tcp)" if mdns_ok else "OFF"))
     print("admin password: %s  (config.json)" % cfg["admin_password"])
     print("password pool: %s" % ("%d hash(es)" % len(STATE.hashes)
                                  if STATE.hashes else "EMPTY - set via admin_set_password"))

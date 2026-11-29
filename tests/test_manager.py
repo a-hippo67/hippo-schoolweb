@@ -55,6 +55,8 @@ def main():
     daping_dir = tempfile.mkdtemp(prefix="swdp_")
     shutil.copy(os.path.join(ROOT, "daping", "daping_server.py"),
                 os.path.join(daping_dir, "daping_server.py"))
+    shutil.copy(os.path.join(ROOT, "daping", "mdns_responder.py"),
+                os.path.join(daping_dir, "mdns_responder.py"))
     with open(os.path.join(daping_dir, "config.json"), "w") as f:
         json.dump({"port": DP_PORT, "admin_password": "adm1",
                    "ttl_hours": 12, "clean_interval": 60}, f)

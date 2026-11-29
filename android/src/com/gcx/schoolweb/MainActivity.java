@@ -21,6 +21,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -63,6 +66,15 @@ public class MainActivity extends Activity {
         screensEdit.setMinLines(3);
         screensEdit.setText(loadPrefs().getString("screens", "192.168.1.100:8059"));
         root.addView(screensEdit);
+
+        Button findBtn = new Button(this);
+        findBtn.setText("搜索大屏（mDNS）");
+        findBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                onDiscover(findBtn);
+            }
+        });
+        root.addView(findBtn);
 
         root.addView(label("密码："));
         pwEdit = new EditText(this);
@@ -153,6 +165,67 @@ public class MainActivity extends Activity {
                 btn.setEnabled(true);
             }
         });
+    }
+
+    // -------------------------------------------------- mDNS/NSD 自动搜索
+    private void onDiscover(final Button findBtn) {
+        findBtn.setEnabled(false);
+        log("mDNS 搜索中…");
+        NsdManager nsd = (NsdManager) getSystemService(Context.NSD_SERVICE);
+        NsdManager.DiscoveryListener dl = new NsdManager.DiscoveryListener() {
+            public void onDiscoveryStarted(String t) { }
+            public void onDiscoveryStopped(String t) { }
+            public void onStartDiscoveryFailed(String t, int c) {
+                fail("搜索启动失败(" + c + ")，请手动输入 ip:port");
+            }
+            public void onStopDiscoveryFailed(String t, int c) { }
+            public void onServiceFound(NsdServiceInfo info) {
+                if (!"_schoolweb._tcp".equals(info.getServiceType())) return;
+                nsd.resolveService(info, new NsdManager.ResolveListener() {
+                    public void onResolveFailed(NsdServiceInfo i, int c) { }
+                    public void onServiceResolved(NsdServiceInfo i) {
+                        String addr = i.getHost().getHostAddress() + ":" + i.getPort();
+                        mergeFound(addr);
+                        log("发现大屏 " + i.getServiceName() + " -> " + addr);
+                    }
+                });
+            }
+            public void onServiceLost(NsdServiceInfo info) { }
+            private void fail(final String msg) {
+                log(msg);
+                reenable(findBtn);
+            }
+        };
+        nsd.discoverServices("_schoolweb._tcp", NsdManager.PROTOCOL_DNS_SD, dl);
+        // 5 秒后自动停止搜索并恢复按钮
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            public void run() {
+                try { nsd.stopServiceDiscovery(dl); } catch (Exception ignored) { }
+                reenable(findBtn);
+                log("搜索结束（若未发现大屏：请与大屏在同一网络，或手动输入 ip:port）");
+            }
+        }, 5000);
+    }
+
+    private void reenable(final Button b) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            public void run() {
+                b.setEnabled(true);
+            }
+        });
+    }
+
+    /** 把发现的地址合并进地址框（去重）。必须在主线程调用。 */
+    private void mergeFound(String addr) {
+        String cur = screensEdit.getText().toString().trim();
+        if (cur.isEmpty()) {
+            screensEdit.setText(addr);
+            return;
+        }
+        List<String> have = splitScreens(cur);
+        String url = "http://" + addr;
+        if (have.contains(url)) return;
+        screensEdit.setText(cur + "\n" + addr);
     }
 
     private void toast(final String s) {

@@ -46,6 +46,8 @@ def start_server(ttl_hours=12):
     """复制脚本到 ASCII 临时目录（可注入测试配置）后启动。"""
     d = tempfile.mkdtemp(prefix="swtest_")
     shutil.copy(SERVER_SRC, os.path.join(d, "daping_server.py"))
+    shutil.copy(os.path.join(os.path.dirname(SERVER_SRC), "mdns_responder.py"),
+                os.path.join(d, "mdns_responder.py"))
     cfg = {"port": PORT, "admin_password": "admin123",
            "ttl_hours": ttl_hours, "clean_interval": 2}
     with open(os.path.join(d, "config.json"), "w") as f:

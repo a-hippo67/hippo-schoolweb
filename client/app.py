@@ -262,16 +262,20 @@ class App(object):
         self.txt_screens = tk.Text(frm, height=4)
         self.txt_screens.grid(row=1, column=0, sticky="ew")
 
+        self.btn_find = ttk.Button(frm, text="搜索大屏（mDNS）",
+                                   command=self.on_discover)
+        self.btn_find.grid(row=1, column=1, padx=(6, 0), sticky="ns")
+
         ttk.Label(frm, text="密码：").grid(row=2, column=0, sticky="w", pady=(8, 0))
         self.ent_pw = ttk.Entry(frm, show="*")
-        self.ent_pw.grid(row=3, column=0, sticky="ew")
+        self.ent_pw.grid(row=3, column=0, sticky="ew", columnspan=2)
 
         self.btn = ttk.Button(frm, text="连接", command=self.on_connect)
-        self.btn.grid(row=4, column=0, sticky="ew", pady=8)
+        self.btn.grid(row=4, column=0, sticky="ew", pady=8, columnspan=2)
 
         self.status = tk.Text(frm, height=7, state="disabled",
                               background="#f4f4f4")
-        self.status.grid(row=5, column=0, sticky="nsew")
+        self.status.grid(row=5, column=0, sticky="nsew", columnspan=2)
         frm.columnconfigure(0, weight=1)
         frm.rowconfigure(5, weight=1)
 
@@ -298,6 +302,40 @@ class App(object):
             pass
 
     # ---- UI 事件
+    def on_discover(self):
+        """mDNS 搜索大屏：后台线程跑 discover，结果合并进地址框。"""
+        self.btn_find["state"] = "disabled"
+        self.btn_find["text"] = "搜索中…"
+        self._log("mDNS 搜索中（约 3 秒）…")
+
+        def work():
+            try:
+                found = client_core.discover(timeout=3.0)
+            except Exception as e:
+                found = []
+                self.q.put(("find-error", repr(e)))
+            self.q.put(("found", found))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _merge_found(self, found):
+        """把发现结果合并进地址框（去重保序），返回新增数。"""
+        existing = client_core.normalize_screens(
+            self.txt_screens.get("1.0", "end"))
+        merged = list(existing)
+        added = 0
+        for ip, port, inst in found:
+            addr = "%s:%d" % (ip, port)
+            if addr not in merged:
+                merged.append(addr)
+                added += 1
+            self._log("  发现大屏 %s -> %s" % (inst, addr))
+        self.txt_screens.delete("1.0", "end")
+        self.txt_screens.insert("1.0", "\n".join(merged))
+        if added:
+            self._save_prefs()
+        return added
+
     def on_connect(self):
         if self.btn["text"] == "连接":
             screens = client_core.normalize_screens(
@@ -367,6 +405,16 @@ class App(object):
                     self._log("· " + text)
                 elif kind == "reconnect":
                     self._log("! " + text)
+                elif kind == "found":
+                    n = self._merge_found(text)
+                    self._log("搜索完成：%d 台大屏，新增 %d 个地址。"
+                              % (len(text), n))
+                    self.btn_find["state"] = "normal"
+                    self.btn_find["text"] = "搜索大屏（mDNS）"
+                elif kind == "find-error":
+                    self._log("× 搜索失败：" + text)
+                    self.btn_find["state"] = "normal"
+                    self.btn_find["text"] = "搜索大屏（mDNS）"
                 else:
                     self._log("× " + text)
         except queue.Empty:

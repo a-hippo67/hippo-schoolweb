@@ -79,7 +79,12 @@ daping-server.exe 8059                               # exe 版，config/password
   - `POST /admin_set_password {"admin_password": "...", "passwords": ["p1","p2"]}` → **替换**整个密码池
 - 后台线程每 60 秒清理过期 IP。
 
-**防火墙**：首次运行需放行该端口入站。
+- 见启动日志：`address for manual input: <ip>:<port>` 即手动输入地址。
+- **mDNS 自动搜索**：启动时同时广播 `_schoolweb._tcp.local.`（纯标准库实现，
+  `mdns_responder.py`），客户端点"搜索大屏"即可自动发现，无需手动填地址。
+  防火墙需放行 UDP 5353 入站；mDNS 只在**同一网段**有效，跨 VLAN 时手动输入兜底。
+
+**防火墙**：首次运行需放行该端口（TCP）+ UDP 5353（mDNS）入站。
 
 ## 二、manager（管理员的机器）
 
@@ -107,7 +112,8 @@ push-passwords.exe screens.txt bjeaissb 新密码1 新密码2
 - **安卓 APK**：`schoolweb-client-1.0.apk`（minSdk 21，Android 5.0+；已 debug 签名 v1+v2+v3，
   未上架应用市场，直接安装）。
 
-用法：填大屏地址（逗号/换行分隔多个 ip:port）→ 填密码 → 连接。
+用法：**点"搜索大屏"自动发现**（mDNS，大屏须与客户端同一网段），或手动填大屏地址
+（逗号/换行分隔多个 ip:port）→ 填密码 → 连接。
 客户端会拉各台 `/count` 自动挑在线设备最少的一台认证，之后每 10 秒心跳续期；
 心跳连续失败 3 次自动换目标重连。偏好（地址列表）自动记忆。
 
@@ -130,6 +136,8 @@ push-passwords.exe screens.txt bjeaissb 新密码1 新密码2
   并验证新密码可用旧密码被拒。
 - `tests/test_client.py`（12 项）：count 择优、裸地址补协议、自动重连、心跳、GUI 真开窗、
   托盘真创建、关窗隐藏/单击恢复（真消息投递验证）。
+- `tests/test_mdns.py`（4 项）：win7 python 起真大屏（含 mDNS responder），discover 发现
+  单实例/双实例、实例名格式。
 - MSI 用 msiexec /a 解包验证内容完整；exe/解包 exe 均冒烟启动正常。
 - APK 构建链：javac(--release 8, android-all 9) → D8(classes2.dex) → apktool 3.0.3 b
   (manifest+图标) → uber-apk-signer 签名（v1/v2/v3 verified, zipalign ok）。
