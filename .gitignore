@@ -1,0 +1,11 @@
+# 构建产物与临时文件
+android/out/
+android/dist/
+android/proj/build/
+client/build/
+client/dist/
+__pycache__/
+*.pyc
+client_prefs.json
+passwords.json
+.workbuddy/
