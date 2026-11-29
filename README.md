@@ -59,15 +59,18 @@
 
 ## 一、大屏端（每台大屏都跑一份）
 
-要求 Python ≥ 3.7（Win7 机器用自带 3.8.9 实测通过）：
+要求 Python ≥ 3.7（Win7 机器用自带 3.8.9 实测通过）；免 Python 环境可直接用
+`release/daping/daping-server.exe`（PyInstaller 5.13.2 + Python 3.8 打包，Win7 兼容）：
 
 ```bat
 cd daping
 D:\...\python38\python.exe daping_server.py          # 默认端口 8059
 D:\...\python38\python.exe daping_server.py 8060     # 指定端口
+daping-server.exe 8059                               # exe 版，config/passwords 落 exe 同目录
 ```
 
-- 首次运行在同目录生成 `config.json`：`port / admin_password（默认 admin123，务必改）/ ttl_hours=12 / clean_interval=60`。
+- 首次运行在同目录生成 `config.json`：`port / admin_password（默认 bjeaissb，务必改）/ initial_passwords（预置进密码池，默认 ["bjeaissb"]）/ ttl_hours=12 / clean_interval=60`。
+- 首次启动密码池预置 `initial_passwords`（默认 `bjeaissb`），客户端开箱即用；改密后池以 `passwords.json` 为准。
 - 密码池持久化在 `passwords.json`（存哈希，不存明文）。
 - 接口：
   - `POST /auth {"password": "..."}` → 200 放行该 IP 入白名单；401 密码错误/池为空
@@ -83,6 +86,7 @@ D:\...\python38\python.exe daping_server.py 8060     # 指定端口
 ```bat
 cd manager
 python manager.py            # 0.0.0.0:8060，浏览器打开 http://本机:8060 看下载页
+manager.exe                  # exe 版（release/manager/），download/ 在 exe 同目录
 ```
 
 把客户端安装包（exe/msi/apk）放进 `manager/download/`，下载页自动列出。
@@ -90,7 +94,8 @@ python manager.py            # 0.0.0.0:8060，浏览器打开 http://本机:8060
 批量改密（v1.0 唯一改密方式，逐台推送、替换池）：
 
 ```bat
-python push_passwords.py screens.txt admin123 新密码1 新密码2
+python push_passwords.py screens.txt bjeaissb 新密码1 新密码2
+push-passwords.exe screens.txt bjeaissb 新密码1 新密码2
 ```
 
 `screens.txt` 每行 `ip:port`（# 注释）。脚本逐台调 `admin_set_password`，输出每台 OK/FAIL。

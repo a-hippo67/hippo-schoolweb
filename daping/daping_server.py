@@ -21,13 +21,18 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    # PyInstaller onefile：__file__ 在临时解包目录，持久化文件必须跟 exe 走
+    BASE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 POOL_PATH = os.path.join(BASE_DIR, "passwords.json")
 
 DEFAULT_CONFIG = {
     "port": 8059,
-    "admin_password": "admin123",   # 管理员密码，首次运行生成，可手改
+    "admin_password": "bjeaissb",   # 管理员密码，首次运行生成，可手改
+    "initial_passwords": ["bjeaissb"],  # 首次启动预置进密码池（可手改/删除）
     "ttl_hours": 12,                # 白名单有效期（心跳会续期）
     "clean_interval": 60,           # 过期清理间隔（秒）
 }
@@ -65,6 +70,10 @@ class State(object):
                 self.hashes = set(data.get("hashes", []))
             except Exception:
                 self.hashes = set()
+        elif self.cfg.get("initial_passwords"):
+            # 首次启动：预置初始密码并落盘
+            self.hashes = set(_sha256(p) for p in self.cfg["initial_passwords"] if p)
+            self._save_pool()
 
     def _save_pool(self):
         tmp = POOL_PATH + ".tmp"
@@ -237,8 +246,8 @@ def main():
     print("daping v1.0 serving on 0.0.0.0:%d (ttl=%dh, clean=%ds)"
           % (port, cfg["ttl_hours"], cfg["clean_interval"]))
     print("admin password: %s  (config.json)" % cfg["admin_password"])
-    print("password pool: %s" % ("EMPTY - set via admin_set_password"
-                                 if not STATE.hashes else "%d hash(es)" % len(STATE.hashes)))
+    print("password pool: %s" % ("%d hash(es)" % len(STATE.hashes)
+                                 if STATE.hashes else "EMPTY - set via admin_set_password"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
