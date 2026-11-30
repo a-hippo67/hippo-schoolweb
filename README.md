@@ -67,7 +67,12 @@ cd daping
 D:\...\python38\python.exe daping_server.py          # 默认端口 8059
 D:\...\python38\python.exe daping_server.py 8060     # 指定端口
 daping-server.exe 8059                               # exe 版，config/passwords 落 exe 同目录
+daping-server.exe --nogui                            # 纯控制台模式（服务器/无人值守用）
 ```
+
+- **窗口 + 托盘（默认）**：启动后显示服务地址、mDNS 状态、在线设备数、密码池情况；
+  **关闭窗口 = 缩到系统托盘**（不退出服务），托盘左键单击恢复窗口，右键菜单"退出"才真正停止。
+  无人值守/测试场景加 `--nogui` 走纯控制台。
 
 - 首次运行在同目录生成 `config.json`：`port / admin_password（默认 bjeaissb，务必改）/ initial_passwords（预置进密码池，默认 ["bjeaissb"]）/ mdns_instance（mDNS 广播实例名，留空用 daping-<端口>，可改中文如 "三楼大屏"）/ ttl_hours=12 / clean_interval=60`。
 - 首次启动密码池预置 `initial_passwords`（默认 `bjeaissb`），客户端开箱即用；改密后池以 `passwords.json` 为准。
@@ -132,8 +137,9 @@ push-passwords.exe screens.txt bjeaissb 新密码1 新密码2
 
 ## 测试与构建证据
 
-- `tests/test_v1_server.py`（14 项）：用 Win7 的 Python 3.8.9 起真实服务，覆盖空池拒绝、
-  管理员改密（替换语义 + passwords.json 落盘）、auth/心跳/过期清理。
+- `tests/test_v1_server.py`（15 项）：用 Win7 的 Python 3.8.9 起真实服务，覆盖空池拒绝、
+  管理员改密（替换语义 + passwords.json 落盘）、auth/心跳/过期清理；另有 GUI 自检项——
+  真开 tkinter 窗口 + 创建托盘图标 + HTTP 自请求后自动落盘退出。
 - `tests/test_manager.py`（8 项）：manager 下载页字节一致、push_passwords 真推一台大屏
   并验证新密码可用旧密码被拒。
 - `tests/test_client.py`（12 项）：count 择优、裸地址补协议、自动重连、心跳、GUI 真开窗、

@@ -34,7 +34,7 @@ def start_dp(port):
     with open(os.path.join(d, "config.json"), "w") as f:
         json.dump({"port": port, "admin_password": "adm",
                    "ttl_hours": 12, "clean_interval": 60}, f)
-    p = subprocess.Popen([WIN38, "daping_server.py"], cwd=d,
+    p = subprocess.Popen([WIN38, "daping_server.py", "--nogui"], cwd=d,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     t0 = time.time()
     while time.time() - t0 < 5:

@@ -10,7 +10,9 @@
 - 后台线程每 clean_interval 秒清理过期 IP。
 
 仅依赖标准库，Python 3.7+（Win7 / Python 3.8 实测）。
-用法：python daping_server.py [端口] （配置存于同目录 config.json）
+用法：python daping_server.py [端口] [--nogui] （配置存于同目录 config.json）
+- 默认带 tkinter 窗口 + 托盘图标：关窗 = 缩到托盘，托盘单击恢复，右键菜单退出。
+- --nogui：纯控制台模式（服务器/无人值守/测试用）。
 """
 import hashlib
 import json
@@ -220,8 +222,16 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(404, {"error": "not found"})
 
     def log_message(self, fmt, *args):
-        sys.stdout.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+        _out("[%s] %s" % (time.strftime("%H:%M:%S"), fmt % args))
+
+
+def _out(msg):
+    """窗口版 exe（console=False）下 sys.stdout 是 None，写日志要兜底。"""
+    try:
+        sys.stdout.write(msg + "\n")
         sys.stdout.flush()
+    except Exception:
+        pass
 
 
 def _cleaner_loop(state):
@@ -231,22 +241,225 @@ def _cleaner_loop(state):
         try:
             n = state.clean()
             if n:
-                sys.stdout.write("cleaned %d expired ip(s)\n" % n)
-                sys.stdout.flush()
+                _out("cleaned %d expired ip(s)" % n)
         except Exception as e:
-            sys.stdout.write("clean error: %r\n" % e)
-            sys.stdout.flush()
+            _out("clean error: %r" % e)
+
+
+def _ico_path():
+    """托盘/窗口图标：PyInstaller 放 _MEIPASS，frozen 放 exe 目录，源码放脚本目录。"""
+    import sys as _sys
+    cands = []
+    me = getattr(_sys, "_MEIPASS", None)
+    if me:
+        cands.append(os.path.join(me, "schoolweb.ico"))
+    if getattr(_sys, "frozen", False):
+        cands.append(os.path.join(os.path.dirname(os.path.abspath(_sys.executable)),
+                                  "schoolweb.ico"))
+    cands.append(os.path.join(BASE_DIR, "schoolweb.ico"))
+    for c in cands:
+        if os.path.exists(c):
+            return c
+    return None
+
+
+def _start_services(cfg):
+    """初始化 STATE、起清理线程、mDNS、HTTP 服务（serve_forever 放后台线程）。
+
+    返回 (srv, mdns_ok, instance)。"""
+    global STATE
+    STATE = State(cfg)
+    t = threading.Thread(target=_cleaner_loop, args=(STATE,), daemon=True)
+    t.start()
+    port = int(cfg["port"])
+    import mdns_responder
+    instance = str(cfg.get("mdns_instance") or "").strip()
+    mdns_ok = False
+    try:
+        mdns_responder.Responder(port, instance or None).start()
+        mdns_ok = True
+    except Exception as e:
+        _out("mDNS broadcast unavailable: %r" % e)
+    srv = ThreadingHTTPServer(("", port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, mdns_ok, instance
+
+
+def _run_gui(cfg, autoclose):
+    """GUI 模式：tkinter 窗口 + 托盘。关窗 = 缩到托盘，托盘退出才真退。"""
+    import tkinter as tk
+    from tkinter import ttk
+    import traywin
+
+    quitting = [False]
+    root = tk.Tk()
+    root.title("schoolweb 大屏端 v1.0")
+    root.geometry("420x300")
+    ico = _ico_path()
+    if ico:
+        try:
+            root.iconbitmap(ico)
+        except Exception:
+            pass
+
+    # Tk 窗口建成功才起服务（Tk 起不来时 main() 能干净回退到控制台）
+    srv, mdns_ok, instance = _start_services(cfg)
+    port = int(cfg["port"])
+    ip = ""
+    try:
+        import mdns_responder
+        ip = mdns_responder.local_ip()
+    except Exception:
+        pass
+
+    frm = ttk.Frame(root, padding=12)
+    frm.pack(fill="both", expand=True)
+    var_addr = tk.StringVar(value="%s:%d" % (ip or "?", port))
+    var_mdns = tk.StringVar(
+        value=("开启  实例名：%s" % (instance or ("daping-%d" % port)))
+        if mdns_ok else "关闭（客户端需手动输入地址）")
+    var_count = tk.StringVar(value="在线设备：0")
+    var_pool = tk.StringVar(
+        value="密码池：%d 个密码" % len(STATE.hashes)
+        if STATE.hashes else "密码池：空（用 manager 或 admin_set_password 设置）")
+    var_admin = tk.StringVar(value="管理员密码：%s" % cfg["admin_password"])
+
+    ttk.Label(frm, text="本机服务地址（手动输入用）：").grid(row=0, column=0, sticky="w")
+    ttk.Label(frm, textvariable=var_addr, font=("", 13, "bold")).grid(
+        row=1, column=0, sticky="w")
+    ttk.Label(frm, textvariable=var_mdns).grid(row=2, column=0, sticky="w", pady=(6, 0))
+    ttk.Label(frm, textvariable=var_count).grid(row=3, column=0, sticky="w")
+    ttk.Label(frm, textvariable=var_pool).grid(row=4, column=0, sticky="w")
+    ttk.Label(frm, textvariable=var_admin).grid(row=5, column=0, sticky="w")
+    ttk.Label(frm, text="关闭窗口 = 缩到托盘；托盘单击恢复窗口，右键菜单可退出。",
+              foreground="#666").grid(row=6, column=0, sticky="w", pady=(10, 0))
+    ttk.Button(frm, text="缩到托盘", command=root.withdraw).grid(
+        row=7, column=0, sticky="w", pady=(8, 0))
+
+    def tick():
+        if quitting[0]:
+            return
+        try:
+            var_count.set("在线设备：%d" % STATE.count())
+        except Exception:
+            pass
+        root.after(2000, tick)
+
+    # 托盘：启动即建；建失败则关窗直接退出
+    tray = None
+    try:
+        hwnd, nid, tthread, events, _added = traywin.make_tray_icon(
+            u"schoolweb 大屏端（%s:%d）" % (ip or "?", port), ico)
+        tray = (hwnd, nid, tthread, events)
+    except Exception as e:
+        _out("tray unavailable: %r" % e)
+
+    def poll_tray():
+        if tray is not None:
+            try:
+                while True:
+                    ev = tray[3].get_nowait()
+                    if ev == "show":
+                        root.deiconify()
+                        root.lift()
+                    elif ev == "exit":
+                        root.after(0, do_quit)
+                        return
+            except Exception:
+                pass
+        root.after(150, poll_tray)
+
+    def on_close():
+        """关窗 = 缩到托盘；没有托盘才真退。"""
+        if tray is None:
+            do_quit()
+        else:
+            root.withdraw()
+
+    def do_quit():
+        if quitting[0]:
+            return
+        quitting[0] = True
+        if tray is not None:
+            try:
+                traywin.destroy_tray_icon(*tray[:3])
+            except Exception:
+                pass
+        try:
+            srv.shutdown()
+        except Exception:
+            pass
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    root.after(150, poll_tray)
+    root.after(200, tick)
+
+    if autoclose > 0:
+        # 测试钩子：N 秒后自检（HTTP 自请求 + 状态落盘）并退出
+        def selfcheck():
+            ok, cnt = False, None
+            try:
+                import urllib.request
+                with urllib.request.urlopen(
+                        "http://127.0.0.1:%d/count" % port, timeout=3) as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                    ok, cnt = True, d.get("count")
+            except Exception as e:
+                cnt = repr(e)
+            try:
+                with open("gui_selfcheck.json", "w", encoding="utf-8") as f:
+                    json.dump({"tk": True, "tray": tray is not None,
+                               "port": port, "http_ok": ok, "count": cnt,
+                               "mdns": mdns_ok}, f)
+            except Exception:
+                pass
+            do_quit()
+        root.after(int(autoclose * 1000), selfcheck)
+
+    root.mainloop()
 
 
 def main():
     global STATE
+    # 参数解析：位置参数=端口；--nogui=纯控制台；--autoclose N=GUI 自检后退出（测试用）
+    argv = sys.argv[1:]
+    nogui = False
+    autoclose = 0.0
+    positional = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--nogui":
+            nogui = True
+        elif a == "--autoclose":
+            if i + 1 < len(argv):
+                autoclose = float(argv[i + 1])
+                i += 1  # 值不是端口，跳过
+        else:
+            positional.append(a)
+        i += 1
+
+    if not nogui:
+        try:
+            import tkinter  # noqa: F401
+            cfg0 = load_config()
+            if positional:
+                cfg0["port"] = int(positional[0])
+            _run_gui(cfg0, autoclose)
+            return
+        except ImportError:
+            _out("tkinter unavailable, falling back to console mode")
+        except Exception as e:
+            # GUI 起不来别把服务拖死，退回控制台
+            _out("GUI failed (%r), falling back to console mode" % e)
+
     cfg = load_config()
-    if len(sys.argv) > 1:
-        cfg["port"] = int(sys.argv[1])
+    if positional:
+        cfg["port"] = int(positional[0])
     STATE = State(cfg)
     t = threading.Thread(target=_cleaner_loop, args=(STATE,), daemon=True)
     t.start()
-    host = ""
     port = int(cfg["port"])
     # mDNS 广播（_schoolweb._tcp.local），客户端可自动搜索；失败不影响手动输入
     import mdns_responder
@@ -255,18 +468,18 @@ def main():
         mdns_responder.Responder(port, instance or None).start()
         mdns_ok = True
     except Exception as e:
-        sys.stdout.write("mDNS broadcast unavailable: %r\n" % e)
+        _out("mDNS broadcast unavailable: %r" % e)
         mdns_ok = False
-    srv = ThreadingHTTPServer((host, port), Handler)
-    print("daping v1.0 serving on 0.0.0.0:%d (ttl=%dh, clean=%ds)"
-          % (port, cfg["ttl_hours"], cfg["clean_interval"]))
-    print("address for manual input: %s:%d" % (mdns_responder.local_ip(), port))
-    print("mDNS broadcast: %s  instance: %s"
-          % ("ON (_schoolweb._tcp)" if mdns_ok else "OFF",
-             instance or ("daping-%d" % port)))
-    print("admin password: %s  (config.json)" % cfg["admin_password"])
-    print("password pool: %s" % ("%d hash(es)" % len(STATE.hashes)
-                                 if STATE.hashes else "EMPTY - set via admin_set_password"))
+    srv = ThreadingHTTPServer(("", port), Handler)
+    _out("daping v1.0 serving on 0.0.0.0:%d (ttl=%dh, clean=%ds)"
+         % (port, cfg["ttl_hours"], cfg["clean_interval"]))
+    _out("address for manual input: %s:%d" % (mdns_responder.local_ip(), port))
+    _out("mDNS broadcast: %s  instance: %s"
+         % ("ON (_schoolweb._tcp)" if mdns_ok else "OFF",
+            instance or ("daping-%d" % port)))
+    _out("admin password: %s  (config.json)" % cfg["admin_password"])
+    _out("password pool: %s" % ("%d hash(es)" % len(STATE.hashes)
+                                if STATE.hashes else "EMPTY - set via admin_set_password"))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

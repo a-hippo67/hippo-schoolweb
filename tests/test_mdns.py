@@ -22,7 +22,7 @@ def start_daping(port, mdns_instance=None):
         cfg["mdns_instance"] = mdns_instance
     with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False)
-    p = subprocess.Popen([WIN38, "daping_server.py", str(port)], cwd=d,
+    p = subprocess.Popen([WIN38, "daping_server.py", str(port), "--nogui"], cwd=d,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     for _ in range(40):
         try:

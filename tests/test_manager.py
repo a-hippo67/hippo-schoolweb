@@ -60,7 +60,7 @@ def main():
     with open(os.path.join(daping_dir, "config.json"), "w") as f:
         json.dump({"port": DP_PORT, "admin_password": "adm1",
                    "ttl_hours": 12, "clean_interval": 60}, f)
-    dp = subprocess.Popen([WIN38, "daping_server.py"], cwd=daping_dir,
+    dp = subprocess.Popen([WIN38, "daping_server.py", "--nogui"], cwd=daping_dir,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     mgr_dir = tempfile.mkdtemp(prefix="swmgr_")

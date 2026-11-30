@@ -52,7 +52,7 @@ def start_server(ttl_hours=12):
            "ttl_hours": ttl_hours, "clean_interval": 2}
     with open(os.path.join(d, "config.json"), "w") as f:
         json.dump(cfg, f)
-    proc = subprocess.Popen([WIN38, "daping_server.py"], cwd=d,
+    proc = subprocess.Popen([WIN38, "daping_server.py", "--nogui"], cwd=d,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     # 等端口就绪
     for _ in range(50):
@@ -133,6 +133,34 @@ def main():
         check("expired-heartbeat-403", st == 403, str(body))
     finally:
         proc.terminate()
+
+    # 9) GUI 模式自检：真开 tkinter 窗口 + 托盘，HTTP 自请求后 autoclose 落盘退出
+    gd = tempfile.mkdtemp(prefix="swgui_")
+    shutil.copy(SERVER_SRC, os.path.join(gd, "daping_server.py"))
+    shutil.copy(os.path.join(os.path.dirname(SERVER_SRC), "mdns_responder.py"),
+                os.path.join(gd, "mdns_responder.py"))
+    shutil.copy(os.path.join(os.path.dirname(SERVER_SRC), "traywin.py"),
+                os.path.join(gd, "traywin.py"))
+    shutil.copy(os.path.join(ROOT, "client", "schoolweb.ico"),
+                os.path.join(gd, "schoolweb.ico"))
+    with open(os.path.join(gd, "config.json"), "w") as f:
+        json.dump({"port": 18060, "admin_password": "admin123"}, f)
+    p = subprocess.Popen([WIN38, "daping_server.py", "--autoclose", "4"],
+                         cwd=gd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        p.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    st_path = os.path.join(gd, "gui_selfcheck.json")
+    st = {}
+    if os.path.exists(st_path):
+        with open(st_path) as f:
+            st = json.load(f)
+    check("gui-selfcheck",
+          p.returncode == 0 and st.get("tk") and st.get("tray")
+          and st.get("http_ok") and st.get("mdns"),
+          "rc=%s status=%s" % (p.returncode, st))
 
     print("\n%d passed, %d failed" % (len(passed), len(failed)))
     if failed:
