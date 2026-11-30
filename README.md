@@ -69,7 +69,7 @@ D:\...\python38\python.exe daping_server.py 8060     # 指定端口
 daping-server.exe 8059                               # exe 版，config/passwords 落 exe 同目录
 ```
 
-- 首次运行在同目录生成 `config.json`：`port / admin_password（默认 bjeaissb，务必改）/ initial_passwords（预置进密码池，默认 ["bjeaissb"]）/ ttl_hours=12 / clean_interval=60`。
+- 首次运行在同目录生成 `config.json`：`port / admin_password（默认 bjeaissb，务必改）/ initial_passwords（预置进密码池，默认 ["bjeaissb"]）/ mdns_instance（mDNS 广播实例名，留空用 daping-<端口>，可改中文如 "三楼大屏"）/ ttl_hours=12 / clean_interval=60`。
 - 首次启动密码池预置 `initial_passwords`（默认 `bjeaissb`），客户端开箱即用；改密后池以 `passwords.json` 为准。
 - 密码池持久化在 `passwords.json`（存哈希，不存明文）。
 - 接口：
@@ -82,7 +82,9 @@ daping-server.exe 8059                               # exe 版，config/password
 - 见启动日志：`address for manual input: <ip>:<port>` 即手动输入地址。
 - **mDNS 自动搜索**：启动时同时广播 `_schoolweb._tcp.local.`（纯标准库实现，
   `mdns_responder.py`），客户端点"搜索大屏"即可自动发现，无需手动填地址。
-  防火墙需放行 UDP 5353 入站；mDNS 只在**同一网段**有效，跨 VLAN 时手动输入兜底。
+  广播实例名可用 `config.json` 的 `mdns_instance` 改（支持中文），客户端搜索列表里
+  显示的就是它。防火墙需放行 UDP 5353 入站；mDNS 只在**同一网段**有效，
+  跨 VLAN 时手动输入兜底。
 
 **防火墙**：首次运行需放行该端口（TCP）+ UDP 5353（mDNS）入站。
 

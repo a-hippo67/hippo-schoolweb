@@ -46,7 +46,7 @@ def _dec_name(data, offset):
             pos = ptr
             continue
         pos += 1
-        labels.append(data[pos:pos + n].decode("ascii", "replace"))
+        labels.append(data[pos:pos + n].decode("utf-8", "replace"))
         pos += n
     return ".".join(labels), (end if end is not None else pos)
 

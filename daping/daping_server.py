@@ -33,6 +33,8 @@ DEFAULT_CONFIG = {
     "port": 8059,
     "admin_password": "bjeaissb",   # 管理员密码，首次运行生成，可手改
     "initial_passwords": ["bjeaissb"],  # 首次启动预置进密码池（可手改/删除）
+    "mdns_instance": "",            # mDNS 广播实例名（客户端搜索列表里显示的名字），
+                                    # 留空用 daping-<端口>；支持中文，如 "三楼大屏"
     "ttl_hours": 12,                # 白名单有效期（心跳会续期）
     "clean_interval": 60,           # 过期清理间隔（秒）
 }
@@ -47,7 +49,11 @@ def load_config():
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(DEFAULT_CONFIG, f, ensure_ascii=False, indent=2)
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    # 手改 config 少写键时补默认值
+    for k, v in DEFAULT_CONFIG.items():
+        cfg.setdefault(k, v)
+    return cfg
 
 
 class State(object):
@@ -244,8 +250,9 @@ def main():
     port = int(cfg["port"])
     # mDNS 广播（_schoolweb._tcp.local），客户端可自动搜索；失败不影响手动输入
     import mdns_responder
+    instance = str(cfg.get("mdns_instance") or "").strip()
     try:
-        mdns_responder.Responder(port).start()
+        mdns_responder.Responder(port, instance or None).start()
         mdns_ok = True
     except Exception as e:
         sys.stdout.write("mDNS broadcast unavailable: %r\n" % e)
@@ -254,7 +261,9 @@ def main():
     print("daping v1.0 serving on 0.0.0.0:%d (ttl=%dh, clean=%ds)"
           % (port, cfg["ttl_hours"], cfg["clean_interval"]))
     print("address for manual input: %s:%d" % (mdns_responder.local_ip(), port))
-    print("mDNS broadcast: %s" % ("ON (_schoolweb._tcp)" if mdns_ok else "OFF"))
+    print("mDNS broadcast: %s  instance: %s"
+          % ("ON (_schoolweb._tcp)" if mdns_ok else "OFF",
+             instance or ("daping-%d" % port)))
     print("admin password: %s  (config.json)" % cfg["admin_password"])
     print("password pool: %s" % ("%d hash(es)" % len(STATE.hashes)
                                  if STATE.hashes else "EMPTY - set via admin_set_password"))

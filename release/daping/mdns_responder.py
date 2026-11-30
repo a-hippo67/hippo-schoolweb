@@ -31,9 +31,9 @@ def local_ip():
 def enc_name(name):
     out = b""
     for part in name.rstrip(".").split("."):
-        b = part.encode("ascii")
+        b = part.encode("utf-8")   # 允许中文实例名（RFC 6763 服务名即 UTF-8）
         if not 0 < len(b) < 64:
-            raise ValueError("bad label: %r" % part)
+            raise ValueError("label too long: %r" % part)
         out += bytes([len(b)]) + b
     return out + b"\x00"
 
@@ -57,7 +57,7 @@ def dec_name(data, offset):
             pos = ptr
             continue
         pos += 1
-        labels.append(data[pos:pos + n].decode("ascii", "replace"))
+        labels.append(data[pos:pos + n].decode("utf-8", "replace"))
         pos += n
     return ".".join(labels), (end if end is not None else pos)
 
